@@ -1,0 +1,35 @@
+       identification division.
+       program-id. ORDSTATUS.
+
+       data division.
+       working-storage section.
+           exec sql include SQLCA end-exec.
+       01  ws-order-status     pic x(10).
+
+       linkage section.
+       01  lk-order-id         pic x(10).
+       01  lk-outcome          pic x.
+       01  lk-order-status     pic x(10).
+
+       procedure division using lk-order-id lk-outcome lk-order-status.
+       lookup-order.
+           move spaces to lk-order-status
+
+           exec sql
+               select ORDER_STATUS
+                 into :ws-order-status
+                 from DEMO_ORDERS
+                where ORDER_ID = :lk-order-id
+           end-exec
+
+           evaluate SQLCODE
+               when 0
+                   move 'F' to lk-outcome
+                   move ws-order-status to lk-order-status
+               when 100
+                   move 'N' to lk-outcome
+               when other
+                   move 'E' to lk-outcome
+           end-evaluate
+
+           goback.
