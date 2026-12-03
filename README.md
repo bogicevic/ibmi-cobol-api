@@ -22,3 +22,11 @@ curl -i http://127.0.0.1:3000/api/v1/orders/ORD0000002/status
 ```
 
 The response body is `{"orderId":"ORD0000002","status":"SHIPPED"}`. Try `ORD9999999` for `404` and `invalid` for `400`.
+
+## Run the React order lookup
+
+From `web/`, run `npm ci` and `npm run dev` for the sample-data demo. Vite prints the local URL. The sample orders match the IBM i seed data and work without a running API.
+
+For live mode, start the API in `api/` first, then run `npm run dev:live` from `web/`. Vite forwards `/api` requests to `http://127.0.0.1:3000`. If the backend listens on port 3001, for example, start Vite with `API_PROXY_TARGET=http://127.0.0.1:3001 npm run dev:live`.
+
+Run `npm run build` from `web/` to create the static sample-data build in `web/dist/`. Its asset paths work under a GitHub Pages repository path.
