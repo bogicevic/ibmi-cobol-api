@@ -2,6 +2,8 @@
 
 A project that exposes a read-only order lookup from ILE COBOL and Db2 for i through a TypeScript API. The first milestone is a local TypeScript call to a real COBOL program on IBM i.
 
+![VS Code with the IBM i extension and the PUB400 5250 terminal](docs/images/ibmi-cobol-vscode.png)
+
 ## Build sequence
 
 1. **IBM i lookup.** Create synthetic orders in your PUB400 library, compile the COBOL source, and register the Db2 procedure. Verify a known order and an unknown order in VS Code, then repeat the checks from Node over TLS. See [the IBM i setup](ibmi/README.md).
