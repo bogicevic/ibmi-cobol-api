@@ -1,26 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react';
 import { Intake } from './Intake';
-import { demoOrderIds, lookupOrder, type LookupResult, type OrderStatus } from './lookup';
+import { OrderList } from './OrderList';
+import { lookupOrder, statusLabels, type LookupResult } from './lookup';
 
 type View = LookupResult | { kind: 'idle' } | { kind: 'loading'; orderId: string };
 
-const statusLabels: Record<OrderStatus, string> = {
-  PROCESSING: 'Processing',
-  SHIPPED: 'Shipped',
-  CANCELLED: 'Cancelled',
-};
-
-function LookupResultPanel({ view }: { view: View }) {
+function LookupResultPanel({ view, headingRef }: { view: View; headingRef: Ref<HTMLHeadingElement> }) {
   const status = view.kind === 'found' ? view.status : null;
   const title = status ? statusLabels[status] : {
     idle: 'No order selected',
-    loading: 'Checking order',
+    loading: 'Loading order details',
     missing: 'Order not found',
-    unavailable: 'Status unavailable',
+    unavailable: 'Order details unavailable',
     found: '',
   }[view.kind];
   const detail = view.kind === 'idle'
-    ? 'Enter an order number to see its status.'
+    ? 'Select an order from the list or enter its order number.'
     : view.kind === 'missing'
       ? 'Check the order number and try again.'
       : view.kind === 'unavailable'
@@ -28,8 +23,8 @@ function LookupResultPanel({ view }: { view: View }) {
         : null;
 
   return (
-    <section className="result" aria-labelledby="result-title">
-      <h2 id="result-title">Lookup result</h2>
+    <section className="result order-details" aria-labelledby="result-title">
+      <h2 id="result-title" ref={headingRef} tabIndex={-1}>Order details</h2>
       <div className="result-body" aria-live="polite" aria-atomic="true">
         <span className={'result-mark ' + (status?.toLowerCase() ?? view.kind)} aria-hidden="true">
           {view.kind === 'loading' ? <span className="spinner" /> : (
@@ -39,6 +34,14 @@ function LookupResultPanel({ view }: { view: View }) {
         {'orderId' in view && <div className="result-id">{view.orderId}</div>}
         <p className="result-state">{title}</p>
         {detail && <p className="result-detail">{detail}</p>}
+        {view.kind === 'found' && (view.intake ? (
+          <dl className="order-fields">
+            <div><dt>Partner ID</dt><dd>{view.intake.partnerId}</dd></div>
+            <div><dt>External order ID</dt><dd>{view.intake.externalOrderId}</dd></div>
+            <div><dt>SKU</dt><dd>{view.intake.sku}</dd></div>
+            <div><dt>Quantity</dt><dd>{view.intake.quantity}</dd></div>
+          </dl>
+        ) : <p className="result-detail">No purchase order details are recorded for this order.</p>)}
       </div>
     </section>
   );
@@ -46,8 +49,9 @@ function LookupResultPanel({ view }: { view: View }) {
 
 export function App() {
   const [page, setPage] = useState<'lookup' | 'intake'>('lookup');
-  const lookupHeading = useRef<HTMLHeadingElement>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
   const focusLookup = useRef(false);
+  const [listVersion, setListVersion] = useState(0);
   const [orderNumber, setOrderNumber] = useState('');
   const [inputError, setInputError] = useState(false);
   const [view, setView] = useState<View>({ kind: 'idle' });
@@ -57,19 +61,28 @@ export function App() {
   useEffect(() => {
     if (page === 'lookup' && focusLookup.current) {
       focusLookup.current = false;
-      lookupHeading.current?.focus();
+      detailHeading.current?.focus();
     }
   }, [page]);
 
-  async function runLookup(value: string) {
+  function runLookup(value: string) {
     const orderId = value.trim().toUpperCase();
-    activeRequest.current?.abort();
     if (!/^ORD[0-9]{7}$/.test(orderId)) {
+      activeRequest.current?.abort();
       setInputError(true);
       setView({ kind: 'idle' });
       return;
     }
+    selectOrder(orderId);
+  }
 
+  function selectOrder(orderId: string) {
+    detailHeading.current?.focus();
+    void loadOrder(orderId);
+  }
+
+  async function loadOrder(orderId: string) {
+    activeRequest.current?.abort();
     setOrderNumber(orderId);
     setInputError(false);
     setView({ kind: 'loading', orderId });
@@ -86,13 +99,13 @@ export function App() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void runLookup(orderNumber);
+    runLookup(orderNumber);
   }
 
   function lookupNewOrder(orderId: string) {
     focusLookup.current = true;
     setPage('lookup');
-    void runLookup(orderId);
+    void loadOrder(orderId);
   }
 
   return (
@@ -108,7 +121,7 @@ export function App() {
       <main>
         <nav className="view-nav" aria-label="Order workflows">
           <button type="button" aria-pressed={page === 'lookup'} onClick={() => setPage('lookup')}>
-            Check status
+            Orders
           </button>
           <button type="button" aria-pressed={page === 'intake'} onClick={() => setPage('intake')}>
             Submit an order
@@ -117,8 +130,8 @@ export function App() {
 
         <div hidden={page !== 'lookup'}>
           <div className="intro">
-            <h1 ref={lookupHeading} tabIndex={-1}>Order status</h1>
-            <p>Check the current fulfillment status of an order.</p>
+            <h1>Orders</h1>
+            <p>Browse orders on IBM i and select one to see its details.</p>
           </div>
           <div className="workspace">
             <section className="lookup" aria-labelledby="lookup-title">
@@ -134,14 +147,13 @@ export function App() {
                       setOrderNumber(event.target.value);
                       setInputError(false);
                     }}
-                    placeholder="ORD0000002"
                     autoComplete="off"
                     spellCheck={false}
                     aria-invalid={inputError}
                     aria-describedby="order-help"
                   />
                   <button type="submit" className="primary" disabled={view.kind === 'loading'}>
-                    {view.kind === 'loading' ? 'Checking…' : 'Check status'}
+                    {view.kind === 'loading' ? 'Loading…' : 'Find order'}
                   </button>
                 </div>
                 <p id="order-help" className={inputError ? 'help invalid' : 'help'} role={inputError ? 'alert' : undefined}>
@@ -149,28 +161,16 @@ export function App() {
                 </p>
               </form>
 
-              <section className="examples" aria-labelledby="examples-title">
-                <h3 id="examples-title">Demo order numbers</h3>
-                <div className="example-grid">
-                  {demoOrderIds.map((orderId) => (
-                    <button
-                      key={orderId}
-                      type="button"
-                      className="example"
-                      onClick={() => void runLookup(orderId)}
-                    >
-                      <span className="example-id">{orderId}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
+              {page === 'lookup' && (
+                <OrderList key={listVersion} selectedId={'orderId' in view ? view.orderId : undefined} onSelect={selectOrder} />
+              )}
             </section>
 
-            <LookupResultPanel view={view} />
+            <LookupResultPanel view={view} headingRef={detailHeading} />
           </div>
         </div>
         <div hidden={page !== 'intake'}>
-          <Intake onLookup={lookupNewOrder} />
+          <Intake onLookup={lookupNewOrder} onAccepted={() => setListVersion((version) => version + 1)} />
         </div>
       </main>
     </div>

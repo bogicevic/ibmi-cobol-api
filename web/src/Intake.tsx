@@ -26,7 +26,7 @@ const details = {
   unavailable: 'Retry with the same partner ID, external order ID, SKU, and quantity.',
 };
 
-export function Intake({ onLookup }: { onLookup: (orderId: string) => void }) {
+export function Intake({ onLookup, onAccepted }: { onLookup: (orderId: string) => void; onAccepted: () => void }) {
   const [submission, setSubmission] = useState<Submission>({ kind: 'idle' });
   const submitting = useRef(false);
 
@@ -66,6 +66,7 @@ export function Intake({ onLookup }: { onLookup: (orderId: string) => void }) {
       const result = await response.json() as { orderId?: unknown };
       if (typeof result.orderId === 'string' && /^ORD[0-9]{7}$/.test(result.orderId)) {
         setSubmission({ kind: 'accepted', orderId: result.orderId, replayed: response.status === 200 });
+        onAccepted();
       } else {
         setSubmission({ kind: 'unavailable' });
       }
@@ -130,7 +131,7 @@ export function Intake({ onLookup }: { onLookup: (orderId: string) => void }) {
             </div>
             {accepted && (
               <button className="result-action" type="button" onClick={() => onLookup(accepted.orderId)}>
-                Check order status
+                View order details
               </button>
             )}
           </div>

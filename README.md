@@ -1,6 +1,6 @@
 # IBM i COBOL/DB2 API Integration
 
-A live order integration demo for distributors and manufacturers. Use React or the TypeScript API to submit a one-line purchase order and check its fulfillment status. Fastify calls ILE COBOL through Db2 for i stored procedures over TLS.
+A live order integration demo for distributors and manufacturers. Use React or the TypeScript API to browse orders, view their details, and submit a one-line purchase order. Fastify queries Db2 for i and calls ILE COBOL through stored procedures over TLS.
 
 ![VS Code with the IBM i extension and the PUB400 5250 terminal](docs/images/ibmi-cobol-vscode.png)
 
@@ -11,6 +11,17 @@ The `NEWORDER` COBOL program creates an order in `PROCESSING` status and saves t
 ## Run the local API
 
 Follow the [IBM i setup](ibmi/README.md) to install both procedures and configure ODBC. From `api/`, run `npm ci`, `npm run smoke:ibmi`, and `npm start`. The server listens on `127.0.0.1:3000` by default. Set `PORT` to choose another local port.
+
+Browse orders and retrieve the details for a selected order.
+
+```sh
+curl -i http://127.0.0.1:3000/api/v1/orders
+curl -i http://127.0.0.1:3000/api/v1/orders/ORD0000002
+```
+
+The list returns up to 25 orders from Db2 in descending order number. When `nextBefore` has a value, pass it as `?before=` to get the next page. The detail endpoint returns the order number, status, and intake fields when available. Orders created before intake have `"intake": null`.
+
+The original COBOL status endpoint is also available.
 
 ```sh
 curl -i http://127.0.0.1:3000/api/v1/orders/ORD0000002/status
@@ -38,6 +49,6 @@ Partner IDs, external order IDs, and SKUs allow uppercase letters, digits, hyphe
 
 ## Run the React demo
 
-With the API running, use `npm ci` and `npm run dev` from `web/`. Open the local URL Vite prints. Choose **Submit an order**, enter a synthetic purchase order, then choose **Check order status** on its receipt. The lookup shortcuts also query the real IBM i API.
+With the API running, use `npm ci` and `npm run dev` from `web/`. Open the URL Vite prints. Select an order from **All orders** to see its status and purchase order details. Choose **Submit an order** to enter a synthetic purchase order, then choose **View order details** on its receipt.
 
 Vite forwards `/api` requests to `http://127.0.0.1:3000` in development and preview. You can override the target with `API_PROXY_TARGET`. Build the UI with `npm run build` and try the result with `npm run preview`. A hosted build needs a same-origin route that forwards `/api` to the Fastify service.

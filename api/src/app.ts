@@ -1,14 +1,51 @@
 import Fastify from 'fastify';
 import { ibmiDiagnostic, type OrderStatus } from './ibmi.ts';
 import type { InboundOrder, IntakeResult } from './intake.ts';
+import type { OrderDetails, OrderPage } from './orders.ts';
 
-export function buildApp(
-  lookup: (orderId: string) => Promise<OrderStatus | null>,
-  create: (order: InboundOrder) => Promise<IntakeResult>,
-) {
+type OrderHandlers = {
+  lookup: (orderId: string) => Promise<OrderStatus | null>;
+  create: (order: InboundOrder) => Promise<IntakeResult>;
+  list: (before?: string) => Promise<OrderPage>;
+  details: (orderId: string) => Promise<OrderDetails | null>;
+};
+
+const storedOrderId = { type: 'string', minLength: 1, maxLength: 10 } as const;
+
+export function buildApp({ lookup, create, list, details }: OrderHandlers) {
   const app = Fastify({
     logger: true,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
+  });
+
+  app.get<{ Querystring: { before?: string } }>('/api/v1/orders', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false, properties: { before: storedOrderId } },
+    },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      return await list(request.query.before);
+    } catch (error) {
+      request.log.warn({ diagnostic: ibmiDiagnostic(error) }, 'IBM i order list failed');
+      return reply.code(503).send({ code: 'ORDER_LIST_UNAVAILABLE', message: 'The order list is temporarily unavailable.' });
+    }
+  });
+
+  app.get<{ Params: { orderId: string } }>('/api/v1/orders/:orderId', {
+    schema: {
+      params: { type: 'object', required: ['orderId'], properties: { orderId: storedOrderId } },
+    },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const order = await details(request.params.orderId);
+      if (order) return order;
+      return reply.code(404).send({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    } catch (error) {
+      request.log.warn({ diagnostic: ibmiDiagnostic(error) }, 'IBM i order details failed');
+      return reply.code(503).send({ code: 'ORDER_DETAILS_UNAVAILABLE', message: 'Order details are temporarily unavailable.' });
+    }
   });
 
   app.get<{ Params: { orderId: string } }>('/api/v1/orders/:orderId/status', async (request, reply) => {

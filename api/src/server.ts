@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { findOrderStatus, readIbmiConfig } from './ibmi.ts';
 import { createOrder } from './intake.ts';
+import { findOrderDetails, listOrders } from './orders.ts';
 
 function getPort() {
   const port = Number(process.env.PORT ?? '3000');
@@ -22,13 +23,15 @@ async function start() {
       await connection.close();
     }
   }
-  const app = buildApp(
-    (orderId) => withConnection((connection) => findOrderStatus(connection, schema, orderId)),
-    (order) => withConnection(async (connection) => {
+  const app = buildApp({
+    lookup: (orderId) => withConnection((connection) => findOrderStatus(connection, schema, orderId)),
+    list: (before) => withConnection((connection) => listOrders(connection, schema, before)),
+    details: (orderId) => withConnection((connection) => findOrderDetails(connection, schema, orderId)),
+    create: (order) => withConnection(async (connection) => {
       await connection.setIsolationLevel(odbc.SQL_TXN_READ_COMMITTED);
       return createOrder(connection, schema, order);
     }),
-  );
+  });
 
   await app.listen({ host: '127.0.0.1', port });
 }
