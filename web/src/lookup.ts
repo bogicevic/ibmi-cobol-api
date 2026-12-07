@@ -1,13 +1,6 @@
-export const examples = [
-  { orderId: 'ORD0000001', status: 'PROCESSING' },
-  { orderId: 'ORD0000002', status: 'SHIPPED' },
-  { orderId: 'ORD0000003', status: 'CANCELLED' },
-] as const;
+export const demoOrderIds = ['ORD0000001', 'ORD0000002', 'ORD0000003'];
 
-export const missingExample = 'ORD9999999';
-export const isLive = import.meta.env.MODE === 'live';
-
-export type OrderStatus = (typeof examples)[number]['status'];
+export type OrderStatus = 'PROCESSING' | 'SHIPPED' | 'CANCELLED';
 
 export type LookupResult =
   | { kind: 'found'; orderId: string; status: OrderStatus }
@@ -15,11 +8,6 @@ export type LookupResult =
   | { kind: 'unavailable'; orderId: string };
 
 export async function lookupOrder(orderId: string, signal: AbortSignal): Promise<LookupResult> {
-  if (!isLive) {
-    const sample = examples.find((order) => order.orderId === orderId);
-    return sample ? { kind: 'found', ...sample } : { kind: 'missing', orderId };
-  }
-
   const response = await fetch('/api/v1/orders/' + encodeURIComponent(orderId) + '/status', {
     headers: { Accept: 'application/json' },
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),

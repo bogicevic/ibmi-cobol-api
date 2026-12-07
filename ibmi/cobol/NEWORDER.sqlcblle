@@ -1,0 +1,97 @@
+       identification division.
+       program-id. NEWORDER.
+
+       data division.
+       working-storage section.
+           exec sql include SQLCA end-exec.
+       01  ws-existing-id          pic x(10).
+       01  ws-existing-sku         pic x(24).
+       01  ws-existing-quantity    pic s9(9) binary.
+       01  ws-new-id               pic x(10).
+       01  ws-initial-status       pic x(10) value 'PROCESSING'.
+       01  ws-sequence-value       pic s9(9) binary.
+       01  ws-order-number         pic 9(7).
+
+       linkage section.
+       01  lk-partner-id           pic x(16).
+       01  lk-external-id          pic x(32).
+       01  lk-sku                  pic x(24).
+       01  lk-quantity             pic s9(9) binary.
+       01  lk-outcome              pic x.
+       01  lk-order-id             pic x(10).
+
+       procedure division using lk-partner-id lk-external-id lk-sku
+           lk-quantity lk-outcome lk-order-id.
+       take-order.
+           move spaces to lk-order-id
+           move 'E' to lk-outcome
+
+           if lk-partner-id = spaces or lk-external-id = spaces
+               or lk-sku = spaces
+               or lk-quantity < 1 or lk-quantity > 9999
+               move 'V' to lk-outcome
+               goback
+           end-if
+
+           exec sql
+               select ORDER_ID, SKU, QUANTITY
+                 into :ws-existing-id, :ws-existing-sku,
+                      :ws-existing-quantity
+                 from DEMO_ORDER_INTAKE
+                where PARTNER_ID = :lk-partner-id
+                  and EXTERNAL_ORDER_ID = :lk-external-id
+           end-exec
+
+           evaluate SQLCODE
+               when 0
+                   if lk-sku = ws-existing-sku
+                       and lk-quantity = ws-existing-quantity
+                       move 'R' to lk-outcome
+                       move ws-existing-id to lk-order-id
+                   else
+                       move 'X' to lk-outcome
+                   end-if
+                   goback
+               when 100
+                   continue
+               when other
+                   goback
+           end-evaluate
+
+           exec sql
+               values (next value for DEMO_ORDNUM)
+                   into :ws-sequence-value
+           end-exec
+           if SQLCODE not = 0
+               goback
+           end-if
+           move ws-sequence-value to ws-order-number
+           move 'ORD' to ws-new-id(1:3)
+           move ws-order-number to ws-new-id(4:7)
+
+           exec sql
+               insert into DEMO_ORDERS (ORDER_ID, ORDER_STATUS)
+               values (:ws-new-id, :ws-initial-status)
+           end-exec
+           if SQLCODE not = 0
+               goback
+           end-if
+
+           exec sql
+               insert into DEMO_ORDER_INTAKE
+                   (PARTNER_ID, EXTERNAL_ORDER_ID, SKU, QUANTITY,
+                    ORDER_ID)
+               values (:lk-partner-id, :lk-external-id, :lk-sku,
+                       :lk-quantity, :ws-new-id)
+           end-exec
+
+           evaluate SQLSTATE
+               when '00000'
+                   move 'C' to lk-outcome
+                   move ws-new-id to lk-order-id
+               when '23505'
+               when '40001'
+                   move 'D' to lk-outcome
+           end-evaluate
+
+           goback.

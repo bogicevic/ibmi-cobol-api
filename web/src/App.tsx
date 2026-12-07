@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { examples, isLive, lookupOrder, missingExample, type LookupResult, type OrderStatus } from './lookup';
+import { Intake } from './Intake';
+import { demoOrderIds, lookupOrder, type LookupResult, type OrderStatus } from './lookup';
 
 type View = LookupResult | { kind: 'idle' } | { kind: 'loading'; orderId: string };
 
@@ -44,12 +45,21 @@ function LookupResultPanel({ view }: { view: View }) {
 }
 
 export function App() {
+  const [page, setPage] = useState<'lookup' | 'intake'>('lookup');
+  const lookupHeading = useRef<HTMLHeadingElement>(null);
+  const focusLookup = useRef(false);
   const [orderNumber, setOrderNumber] = useState('');
   const [inputError, setInputError] = useState(false);
   const [view, setView] = useState<View>({ kind: 'idle' });
   const activeRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => activeRequest.current?.abort(), []);
+  useEffect(() => {
+    if (page === 'lookup' && focusLookup.current) {
+      focusLookup.current = false;
+      lookupHeading.current?.focus();
+    }
+  }, [page]);
 
   async function runLookup(value: string) {
     const orderId = value.trim().toUpperCase();
@@ -79,73 +89,88 @@ export function App() {
     void runLookup(orderNumber);
   }
 
+  function lookupNewOrder(orderId: string) {
+    focusLookup.current = true;
+    setPage('lookup');
+    void runLookup(orderId);
+  }
+
   return (
     <div className="shell">
       <header className="topbar">
         <div className="identity">
           <span className="identity-mark" aria-hidden="true"><i /><i /><i /></span>
-          IBM i order lookup
+          IBM i orders
         </div>
-        <span className={'mode ' + (isLive ? 'live' : 'sample')}>{isLive ? 'Live IBM i' : 'Sample data'}</span>
+        <span className="mode">Live IBM i</span>
       </header>
 
       <main>
-        <div className="intro">
-          <h1>Order status</h1>
-          <p>Check the current fulfillment status of an order.</p>
-        </div>
+        <nav className="view-nav" aria-label="Order workflows">
+          <button type="button" aria-pressed={page === 'lookup'} onClick={() => setPage('lookup')}>
+            Check status
+          </button>
+          <button type="button" aria-pressed={page === 'intake'} onClick={() => setPage('intake')}>
+            Submit an order
+          </button>
+        </nav>
 
-        <div className="workspace">
-          <section className="lookup" aria-labelledby="lookup-title">
-            <h2 id="lookup-title">Find an order</h2>
-            <form onSubmit={submit}>
-              <label htmlFor="order-number">Order number</label>
-              <div className="form-row">
-                <input
-                  id="order-number"
-                  type="text"
-                  value={orderNumber}
-                  onChange={(event) => {
-                    setOrderNumber(event.target.value);
-                    setInputError(false);
-                  }}
-                  placeholder="ORD0000002"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={inputError}
-                  aria-describedby="order-help"
-                />
-                <button type="submit" className="primary" disabled={view.kind === 'loading'}>
-                  {view.kind === 'loading' ? 'Checking…' : 'Check status'}
-                </button>
-              </div>
-              <p id="order-help" className={inputError ? 'help invalid' : 'help'} role={inputError ? 'alert' : undefined}>
-                {inputError ? 'Enter ORD followed by seven digits.' : 'Format: ORD followed by seven digits'}
-              </p>
-            </form>
-
-            <section className="examples" aria-labelledby="examples-title">
-              <h3 id="examples-title">{isLive ? 'Demo order numbers' : 'Try a sample order'}</h3>
-              <div className="example-grid">
-                {examples.map(({ orderId, status }) => (
-                  <button
-                    key={orderId}
-                    type="button"
-                    className="example"
-                    onClick={() => void runLookup(orderId)}
-                  >
-                    <span className="example-id">{orderId}</span>
-                    {!isLive && <span className="example-status">{statusLabels[status]}</span>}
+        <div hidden={page !== 'lookup'}>
+          <div className="intro">
+            <h1 ref={lookupHeading} tabIndex={-1}>Order status</h1>
+            <p>Check the current fulfillment status of an order.</p>
+          </div>
+          <div className="workspace">
+            <section className="lookup" aria-labelledby="lookup-title">
+              <h2 id="lookup-title">Find an order</h2>
+              <form onSubmit={submit}>
+                <label htmlFor="order-number">Order number</label>
+                <div className="form-row">
+                  <input
+                    id="order-number"
+                    type="text"
+                    value={orderNumber}
+                    onChange={(event) => {
+                      setOrderNumber(event.target.value);
+                      setInputError(false);
+                    }}
+                    placeholder="ORD0000002"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={inputError}
+                    aria-describedby="order-help"
+                  />
+                  <button type="submit" className="primary" disabled={view.kind === 'loading'}>
+                    {view.kind === 'loading' ? 'Checking…' : 'Check status'}
                   </button>
-                ))}
-              </div>
-              <button type="button" className="text-button" onClick={() => void runLookup(missingExample)}>
-                Try a missing order
-              </button>
-            </section>
-          </section>
+                </div>
+                <p id="order-help" className={inputError ? 'help invalid' : 'help'} role={inputError ? 'alert' : undefined}>
+                  {inputError ? 'Enter ORD followed by seven digits.' : 'Format: ORD followed by seven digits'}
+                </p>
+              </form>
 
-          <LookupResultPanel view={view} />
+              <section className="examples" aria-labelledby="examples-title">
+                <h3 id="examples-title">Demo order numbers</h3>
+                <div className="example-grid">
+                  {demoOrderIds.map((orderId) => (
+                    <button
+                      key={orderId}
+                      type="button"
+                      className="example"
+                      onClick={() => void runLookup(orderId)}
+                    >
+                      <span className="example-id">{orderId}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </section>
+
+            <LookupResultPanel view={view} />
+          </div>
+        </div>
+        <div hidden={page !== 'intake'}>
+          <Intake onLookup={lookupNewOrder} />
         </div>
       </main>
     </div>

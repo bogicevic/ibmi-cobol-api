@@ -1,8 +1,15 @@
 import Fastify from 'fastify';
 import { ibmiDiagnostic, type OrderStatus } from './ibmi.ts';
+import type { InboundOrder, IntakeResult } from './intake.ts';
 
-export function buildApp(lookup: (orderId: string) => Promise<OrderStatus | null>) {
-  const app = Fastify({ logger: true });
+export function buildApp(
+  lookup: (orderId: string) => Promise<OrderStatus | null>,
+  create: (order: InboundOrder) => Promise<IntakeResult>,
+) {
+  const app = Fastify({
+    logger: true,
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
+  });
 
   app.get<{ Params: { orderId: string } }>('/api/v1/orders/:orderId/status', async (request, reply) => {
     const { orderId } = request.params;
@@ -31,6 +38,55 @@ export function buildApp(lookup: (orderId: string) => Promise<OrderStatus | null
     }
 
     return { orderId, status };
+  });
+
+  const orderSchema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['partnerId', 'externalOrderId', 'sku', 'quantity'],
+    properties: {
+      partnerId: { type: 'string', maxLength: 16, pattern: '^[A-Z0-9][A-Z0-9_-]*$' },
+      externalOrderId: { type: 'string', maxLength: 32, pattern: '^[A-Z0-9][A-Z0-9_-]*$' },
+      sku: { type: 'string', maxLength: 24, pattern: '^[A-Z0-9][A-Z0-9_-]*$' },
+      quantity: { type: 'integer', minimum: 1, maximum: 9999 },
+    },
+  } as const;
+
+  app.post<{ Body: InboundOrder }>('/api/v1/orders', {
+    attachValidation: true,
+    schema: { body: orderSchema },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (request.validationError) {
+      return reply.code(400).send({ code: 'INVALID_ORDER', message: 'Check the partner, order reference, SKU, and quantity.' });
+    }
+
+    let result: IntakeResult;
+    try {
+      result = await create(request.body);
+    } catch (error) {
+      request.log.warn({ diagnostic: ibmiDiagnostic(error) }, 'IBM i order submission failed');
+      return reply.code(503).send({
+        code: 'ORDER_INTAKE_UNAVAILABLE',
+        message: 'Order intake is unavailable. Retry with the same partner and external order ID.',
+      });
+    }
+
+    if (result.outcome === 'conflict') {
+      return reply.code(409).send({
+        code: 'ORDER_PAYLOAD_CONFLICT',
+        message: 'This partner and external order ID already belong to an order with a different SKU or quantity.',
+      });
+    }
+    if (result.outcome === 'invalid') {
+      return reply.code(400).send({ code: 'INVALID_ORDER', message: 'Check the partner, order reference, SKU, and quantity.' });
+    }
+
+    const replayed = result.outcome === 'replayed';
+    if (!replayed) {
+      reply.header('Location', '/api/v1/orders/' + result.orderId + '/status');
+    }
+    return reply.code(replayed ? 200 : 201).send({ orderId: result.orderId, replayed });
   });
 
   return app;

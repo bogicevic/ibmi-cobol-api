@@ -1,23 +1,16 @@
 # IBM i COBOL/DB2 API Integration
 
-A project that exposes a read-only order lookup from ILE COBOL and Db2 for i through a TypeScript API. The first milestone is a local TypeScript call to a real COBOL program on IBM i.
+A live order integration demo for distributors and manufacturers. Use React or the TypeScript API to submit a one-line purchase order and check its fulfillment status. Fastify calls ILE COBOL through Db2 for i stored procedures over TLS.
 
 ![VS Code with the IBM i extension and the PUB400 5250 terminal](docs/images/ibmi-cobol-vscode.png)
 
-## Build sequence
+## How it works
 
-1. **IBM i lookup.** Create synthetic orders in your PUB400 library, compile the COBOL source, and register the Db2 procedure. Verify a known order and an unknown order in VS Code, then repeat the checks from Node over TLS. See [the IBM i setup](ibmi/README.md).
-2. **Local API.** Add the Fastify route `GET /api/v1/orders/:orderId/status`. Return the order ID and status on success, `400` for an invalid ID, `404` for an unknown order, and `503` if the IBM i lookup fails.
-3. **React demo.** Build the order lookup page against the same response contract. Provide a sample-data mode for the public GitHub Pages demo and record a walkthrough of the live COBOL call.
-4. **Inbound order intake.** Add one write operation after verifying journaling on the IBM i demo tables. Use the partner ID and external order ID as the unique business key so a retried request can resolve to the original order.
-
-## First milestone acceptance
-
-The IBM i procedure and the local Node smoke test both return `SHIPPED` for `ORD0000002` and report `ORD9999999` as missing. To prove the result comes from Db2, change the status of a synthetic order on IBM i and check that the next live lookup sees the change.
+The `NEWORDER` COBOL program creates an order in `PROCESSING` status and saves the purchase order reference, SKU, and quantity. The API commits both changes in one Db2 transaction. The partner ID and external order ID identify retries, so a lost response does not result in a duplicate order. The `ORDSTATUS` program reads fulfillment status from the same Db2 order table.
 
 ## Run the local API
 
-After the IBM i smoke test passes, run `npm ci` and `npm start` from `api/`. The server listens on `127.0.0.1:3000` by default. Set `PORT` to choose another local port.
+Follow the [IBM i setup](ibmi/README.md) to install both procedures and configure ODBC. From `api/`, run `npm ci`, `npm run smoke:ibmi`, and `npm start`. The server listens on `127.0.0.1:3000` by default. Set `PORT` to choose another local port.
 
 ```sh
 curl -i http://127.0.0.1:3000/api/v1/orders/ORD0000002/status
@@ -25,10 +18,26 @@ curl -i http://127.0.0.1:3000/api/v1/orders/ORD0000002/status
 
 The response body is `{"orderId":"ORD0000002","status":"SHIPPED"}`. Try `ORD9999999` for `404` and `invalid` for `400`.
 
-## Run the React order lookup
+Submit a synthetic order. Use a fresh external order ID each time you want to create a new order.
 
-From `web/`, run `npm ci` and `npm run dev` for the sample-data demo. Vite prints the local URL. The sample orders match the IBM i seed data and work without a running API.
+```sh
+curl -i http://127.0.0.1:3000/api/v1/orders \
+  -H 'Content-Type: application/json' \
+  --data '{"partnerId":"DEMO-DIST","externalOrderId":"PO-1001","sku":"BRACKET-01","quantity":12}'
+```
 
-For live mode, start the API in `api/` first, then run `npm run dev:live` from `web/`. Vite forwards `/api` requests to `http://127.0.0.1:3000`. If the backend listens on port 3001, for example, start Vite with `API_PROXY_TARGET=http://127.0.0.1:3001 npm run dev:live`.
+| Response | Meaning |
+| --- | --- |
+| `201 Created` | Db2 saved the order. The response includes the IBM i order number and a `Location` header for its status. |
+| `200 OK` | The same partner, external order ID, SKU, and quantity were already accepted. The response returns the original IBM i order number. |
+| `409 Conflict` | That partner and external order ID were already accepted with a different SKU or quantity. |
+| `400 Bad Request` | An order field failed validation. |
+| `503 Service Unavailable` | The API could not confirm the result. Retry with the original values. |
 
-Run `npm run build` from `web/` to create the static sample-data build in `web/dist/`. Its asset paths work under a GitHub Pages repository path.
+Partner IDs, external order IDs, and SKUs allow uppercase letters, digits, hyphens, and underscores. Start each with a letter or digit. The maximum lengths are 16, 32, and 24 characters respectively. Quantity must be an integer from 1 to 9999.
+
+## Run the React demo
+
+With the API running, use `npm ci` and `npm run dev` from `web/`. Open the local URL Vite prints. Choose **Submit an order**, enter a synthetic purchase order, then choose **Check order status** on its receipt. The lookup shortcuts also query the real IBM i API.
+
+Vite forwards `/api` requests to `http://127.0.0.1:3000` in development and preview. You can override the target with `API_PROXY_TARGET`. Build the UI with `npm run build` and try the result with `npm run preview`. A hosted build needs a same-origin route that forwards `/api` to the Fastify service.

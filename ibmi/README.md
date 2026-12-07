@@ -13,6 +13,37 @@ Use your existing Code for IBM i connection and your own mainframe (PUB400.com) 
 
 3. Run `sql/03-order-status-procedure.sql` after the program compiles. Then run `sql/04-verify-order-status.sql` as one `BEGIN … END` statement in the Db2 extension. The block uses SQL variables for the two output parameters because the extension's query runner prompts for `?` markers as input values. A successful execution with no result set means the known order returned `F` and `SHIPPED` and the unknown order returned `N` and a blank status.
 
+## Enable order intake
+
+1. Run `sql/05-order-intake.sql` once to create the order number sequence and the intake table.
+2. Journal both tables before enabling writes. Find the system file name for `DEMO_ORDERS`. The intake table uses the system name `ORDINBOX`.
+
+   ```sql
+   SELECT TABLE_NAME, SYSTEM_TABLE_NAME
+     FROM QSYS2.SYSTABLES
+    WHERE TABLE_SCHEMA = 'DEMOLIB'
+      AND TABLE_NAME IN ('DEMO_ORDERS', 'DEMO_ORDER_INTAKE');
+   ```
+
+   Check the tables in `QSYS2.JOURNALED_OBJECTS`. If `DEMO_ORDERS` is already journaled, use the same journal for `ORDINBOX`. For a fresh demo library with neither table journaled, create a journal and receiver. Replace `ORDERFILE` with the physical file name from the query. Skip `STRJRNPF` for an already journaled table.
+
+   ```text
+   CRTJRNRCV JRNRCV(DEMOLIB/ORDINRCV)
+   CRTJRN JRN(DEMOLIB/ORDINJRN) JRNRCV(DEMOLIB/ORDINRCV) MNGRCV(*SYSTEM)
+   STRJRNPF FILE(DEMOLIB/ORDERFILE) JRN(DEMOLIB/ORDINJRN) IMAGES(*BOTH) OMTJRNE(*OPNCLO)
+   STRJRNPF FILE(DEMOLIB/ORDINBOX) JRN(DEMOLIB/ORDINJRN) IMAGES(*BOTH) OMTJRNE(*OPNCLO)
+   ```
+
+   [IBM i journaling and commitment control](https://www.ibm.com/docs/en/i/7.5.0?topic=objects-journaled-files-commitment-control)
+
+3. Upload `cobol/NEWORDER.sqlcblle` to your IFS home as UTF-8. From the IBM i command line, set the library and file path for your connection and compile with commitment control and the caller's activation group. This allows the ODBC transaction to cover both inserts.
+
+   ```text
+   CRTSQLCBLI OBJ(DEMOLIB/NEWORDER) OBJTYPE(*PGM) SRCSTMF('/home/YOURUSER/NEWORDER.sqlcblle') CVTCCSID(37) DFTRDBCOL(DEMOLIB) COMMIT(*CS) OPTION(*SQL *APOST) COMPILEOPT('ACTGRP(*CALLER)')
+   ```
+
+4. Run `sql/06-create-order-procedure.sql`. Restart the local API and submit a synthetic purchase order using the [API example or React form](../README.md#run-the-local-api). Verify that the status is `PROCESSING` and that resubmitting the same details returns the same IBM i order number.
+
 ## Call it from your Mac
 
 Install the [IBM i Access ODBC driver and its macOS prerequisites](https://github.com/IBM/ibmi-oss-docs/blob/main/odbc/installation.md) and use Node.js 24. In `api/`, run `npm ci`, copy `.env.example` to `.env` and supply your IBM i connection details, then run `npm run smoke:ibmi`. The sample string uses `SSL=1`. Keep the populated `.env` local.
